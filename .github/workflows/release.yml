@@ -102,28 +102,29 @@ jobs:
         with:
           node-version: 22
 
+      # scripts/cws.mjs talks to the Chrome Web Store v2 API directly and exits non-zero
+      # when credentials, the upload, or the publish request are not accepted.
+      # Auth: CWS_SERVICE_ACCOUNT_JSON (preferred) or the legacy OAuth refresh-token trio.
       - name: Check Chrome Web Store credentials
         env:
+          SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
           CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
           PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
           EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
-        run: node scripts/cws-preflight.mjs
+        run: node scripts/cws.mjs preflight
 
-      # chrome-webstore-upload-cli 4.x talks to the Chrome Web Store v2 API and exits
-      # non-zero when the upload or the publish request is not accepted.
       - name: Upload and publish to the Chrome Web Store
         env:
+          SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
           CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
           PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
           EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
         run: |
-          npx --yes chrome-webstore-upload-cli@4.0.2 \
-            --source dist/alterlab-connect-chrome.zip \
-            --extension-id "$EXTENSION_ID"
+          node scripts/cws.mjs publish dist/alterlab-connect-chrome.zip
           echo "Chrome Web Store accepted v${{ inputs.version }} (publish requested; Google review follows)." | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Listing: https://chromewebstore.google.com/detail/$EXTENSION_ID" >> "$GITHUB_STEP_SUMMARY"
 
