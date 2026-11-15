@@ -99,7 +99,7 @@ const tok = await token();
 
 if (cmd === "preflight") {
   const st = await call(tok, "GET", `${item}:fetchStatus`);
-  console.log(`Chrome Web Store access OK. Item state: ${JSON.stringify(st).slice(0, 800)}`);
+  console.log(`Chrome Web Store access OK. Item state: ${JSON.stringify({ ...st, publicKey: undefined })}`);
 } else if (cmd === "publish") {
   if (!zip) fail("usage: cws.mjs publish <zip>");
   const up = await call(tok, "POST", `/upload${item}:upload`, {
