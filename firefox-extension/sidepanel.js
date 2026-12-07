@@ -265,9 +265,6 @@ let hdrRefreshInterval = null;
 
 function bindTabNavigation() {
   const buttons = document.querySelectorAll(".tab-bar button");
-  buttons.forEach((b, i) =>
-    b.setAttribute("aria-selected", i === currentTabIndex ? "true" : "false"),
-  );
   const indicator = document.getElementById("tabBarIndicator");
 
   // Position indicator on initial active tab
@@ -285,12 +282,8 @@ function bindTabNavigation() {
       currentTabIndex = index;
 
       // Update button states
-      buttons.forEach((b) => {
-        b.classList.remove("active");
-        b.setAttribute("aria-selected", "false");
-      });
+      buttons.forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
-      btn.setAttribute("aria-selected", "true");
 
       // Slide the underline indicator
       updateTabIndicator(btn, indicator);
@@ -785,7 +778,7 @@ function renderInspectTimeout() {
   els.scoreDifficulty.textContent = "Timed out";
   els.scoreDescription.textContent =
     "Analysis timed out \u2014 try refreshing the page.";
-  els.antiBotStack.innerHTML =
+  els.antiBotTags.innerHTML =
     '<span class="antibot-tag none">Unknown</span>';
   els.signalList.innerHTML =
     '<li><span class="signal-dot yellow"></span>Analysis timed out \u2014 try refreshing</li>';
@@ -1315,12 +1308,12 @@ function bindCookieInspectorEvents() {
   const sortFields = ["name", "domain", "expiry", "size"];
   const sortLabels = { name: "Name", domain: "Domain", expiry: "Expiry", size: "Size" };
   els.ciSortBtn.addEventListener("click", () => {
-    // First click on a field = ascending, second = descending, third = next field.
-    if (ciSortAsc) {
-      ciSortAsc = false;
+    const idx = sortFields.indexOf(ciSortField);
+    const nextIdx = (idx + 1) % sortFields.length;
+    if (sortFields[nextIdx] === ciSortField) {
+      ciSortAsc = !ciSortAsc;
     } else {
-      const idx = sortFields.indexOf(ciSortField);
-      ciSortField = sortFields[(idx + 1) % sortFields.length];
+      ciSortField = sortFields[nextIdx];
       ciSortAsc = true;
     }
     els.ciSortBtn.textContent = sortLabels[ciSortField] + (ciSortAsc ? " \u2191" : " \u2193");
@@ -1337,11 +1330,7 @@ function bindCookieInspectorEvents() {
     });
   });
 
-  // Subdomains toggle — must call loadInspectorCookies() (re-fetches via
-  // browser.cookies.getAll with the updated domain filter) rather than
-  // renderInspectorCookies() (which only re-renders the already-cached
-  // ciAllCookies array). Without the full re-fetch, subdomain cookies not
-  // present in the initial fetch remain invisible after toggling.
+  // Subdomains toggle
   els.ciSubdomains.addEventListener("change", () => {
     loadInspectorCookies();
   });
@@ -2188,19 +2177,6 @@ async function handleScrapeRun() {
   els.scrapeResultsCard.classList.add("hidden");
   els.scrapeUpsell.classList.add("hidden");
 
-  // Show a "processing" hint after 3 seconds in case the job is async-queued
-  const processingHintTimer = setTimeout(() => {
-    if (els.scrapeRunBtn.disabled) {
-      els.scrapeRunBtn.innerHTML =
-        '<span class="spinner"></span> Processing...';
-      showStatus(
-        els.scrapeStatus,
-        "info",
-        "Job queued \u2014 waiting for results\u2026",
-      );
-    }
-  }, 3000);
-
   try {
     const response = await chrome.runtime.sendMessage({
       type: "SCRAPE_PAGE",
@@ -2209,9 +2185,6 @@ async function handleScrapeRun() {
       apiKey: config.apiKey,
       apiUrl: config.apiUrl,
     });
-
-    clearTimeout(processingHintTimer);
-    hideStatus(els.scrapeStatus);
 
     if (response && response.error) {
       showStatus(els.scrapeStatus, "error", escapeHtml(response.error));
@@ -2240,7 +2213,6 @@ async function handleScrapeRun() {
       showStatus(els.scrapeStatus, "error", "No content returned from scrape.");
     }
   } catch (err) {
-    clearTimeout(processingHintTimer);
     showStatus(
       els.scrapeStatus,
       "error",
@@ -2357,6 +2329,17 @@ function handleScrapeDownload() {
   }
 
   showToast("success", "Downloaded", `File saved as ${scrapeLastResult.format}`);
+}
+
+// ---------------------------------------------------------------------------
+// Score-to-Tier Mapping
+// ---------------------------------------------------------------------------
+
+function scoreToTier(score) {
+  if (score == null || score <= 30) return 1;
+  if (score <= 60) return 2;
+  if (score <= 80) return 3;
+  return 4;
 }
 
 // ---------------------------------------------------------------------------
@@ -2549,9 +2532,10 @@ function updateJobPreview(analysis) {
   }
 
   // Suggest tier based on score
-  if (analysis) {
-    const suggestedTier = scoreToTier(analysis.score);
-    if (suggestedTier > 1) job.tier = suggestedTier;
+  if (analysis && analysis.score > 60) {
+    job.tier = 4;
+  } else if (analysis && analysis.score > 30) {
+    job.tier = 3;
   }
 
   els.jobPreview.textContent = JSON.stringify(job, null, 2);
@@ -2717,12 +2701,15 @@ async function fetchAccountInfo(config) {
 
     if (resp.ok) {
       const data = await resp.json();
-      // /auth/me returns the balance in microcents (1,000,000 = $1.00)
-      const rawCredits = data.credits_remaining ?? data.credits ?? null;
-      const dollars =
-        typeof rawCredits === "number" ? rawCredits / 1_000_000 : null;
+      const credits = data.credits_remaining ?? data.credits ?? "N/A";
       els.accountCredits.textContent =
-        dollars !== null ? `$${dollars.toFixed(2)}` : "N/A";
+        typeof credits === "number" ? `$${credits.toFixed(2)}` : String(credits);
+
+      // Credits bar (assume max $100 for visual)
+      if (typeof credits === "number") {
+        const pct = Math.min(100, (credits / 100) * 100);
+        els.creditsBarFill.style.width = `${pct}%`;
+      }
     }
   } catch (err) {
     els.accountCredits.textContent = "Unavailable";
@@ -2782,11 +2769,11 @@ async function handleConnect() {
     return;
   }
 
-  if (!apiKey.startsWith("sk_live_")) {
+  if (!/^(?:sk|alk)_live_/.test(apiKey)) {
     showStatus(
       els.accountStatus,
       "error",
-      'API key should start with "sk_live_".',
+      'API key should start with "alk_live_" (or legacy "sk_live_").',
     );
     return;
   }
@@ -2996,8 +2983,8 @@ async function handleInlineAuth(
     return;
   }
 
-  if (!apiKey.startsWith("sk_live_")) {
-    showStatus(statusEl, "error", 'API key should start with "sk_live_".');
+  if (!/^(?:sk|alk)_live_/.test(apiKey)) {
+    showStatus(statusEl, "error", 'API key should start with "alk_live_" (or legacy "sk_live_").');
     return;
   }
 
@@ -3005,8 +2992,7 @@ async function handleInlineAuth(
   connectBtn.innerHTML = '<span class="spinner"></span>';
 
   try {
-    const savedConfig = await loadConfig();
-    const apiUrl = savedConfig.apiUrl || ALTERLAB_DEFAULT_API_URL;
+    const apiUrl = ALTERLAB_DEFAULT_API_URL;
     const resp = await fetch(`${apiUrl}/api/v1/auth/me`, {
       headers: { "X-API-Key": apiKey },
     });
@@ -3553,7 +3539,6 @@ function parseRobotsTxt(raw) {
   const groups = {}; // keyed by lowercase user-agent
   const sitemaps = [];
   let currentAgents = [];
-  let inAgentBlock = false; // true while accumulating consecutive User-agent lines
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
@@ -3566,29 +3551,23 @@ function parseRobotsTxt(raw) {
     const value = line.substring(colonIdx + 1).trim();
 
     if (directive === "user-agent") {
-      // Consecutive User-agent lines share one rule group; a new group only
-      // starts when agents follow a rule line.
-      if (!inAgentBlock) {
-        currentAgents = [];
-        inAgentBlock = true;
-      }
-      currentAgents.push(value);
-      const key = value.toLowerCase();
-      if (!groups[key]) {
-        groups[key] = {
-          name: value,
-          allow: [],
-          disallow: [],
-          crawlDelay: null,
-        };
+      currentAgents = [value];
+      for (const agent of currentAgents) {
+        const key = agent.toLowerCase();
+        if (!groups[key]) {
+          groups[key] = {
+            name: agent,
+            allow: [],
+            disallow: [],
+            crawlDelay: null,
+          };
+        }
       }
     } else if (directive === "allow" && currentAgents.length > 0) {
-      inAgentBlock = false;
       for (const agent of currentAgents) {
         groups[agent.toLowerCase()].allow.push(value);
       }
     } else if (directive === "disallow" && currentAgents.length > 0) {
-      inAgentBlock = false;
       if (value) {
         // Empty Disallow means allow all — skip it
         for (const agent of currentAgents) {
@@ -3596,7 +3575,6 @@ function parseRobotsTxt(raw) {
         }
       }
     } else if (directive === "crawl-delay" && currentAgents.length > 0) {
-      inAgentBlock = false;
       for (const agent of currentAgents) {
         groups[agent.toLowerCase()].crawlDelay = parseFloat(value) || null;
       }

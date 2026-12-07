@@ -151,15 +151,12 @@ function scrapeScoreColor(score) {
 /**
  * Map a scrape score to the recommended AlterLab tier (1-4).
  */
-function scoreToTier(score) {
-  if (score == null || score <= 30) return 1;
+function scrapeScoreTier(score) {
+  if (score <= 30) return 1;
   if (score <= 60) return 2;
   if (score <= 80) return 3;
   return 4;
 }
-
-// Alias kept for existing callers; scoreToTier is the canonical mapping.
-const scrapeScoreTier = scoreToTier;
 
 /**
  * Human-readable difficulty label for a scrape score.

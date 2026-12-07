@@ -19,10 +19,6 @@ const BADGE_REFRESH_MINUTES = 30;
 const SESSION_STALENESS_ALARM = "alterlab-session-staleness";
 const SESSION_STALENESS_MINUTES = 60;
 
-// Synchronous guard against a duplicate welcome tab when onInstalled fires
-// twice in quick succession (Firefox temporary add-on reloads).
-let welcomeTabOpenedInMemory = false;
-
 // Per-tab storage for security header signals detected via webRequest
 const tabHeaderSignals = new Map();
 
@@ -53,20 +49,11 @@ chrome.runtime.onInstalled.addListener((details) => {
       hasSeenOverlay: false,
     });
 
-    // Open the welcome tab once. The in-memory flag is set synchronously so a
-    // second onInstalled right after the first (temporary add-on reloads)
-    // bails out before the async storage check completes.
-    if (!welcomeTabOpenedInMemory) {
-      welcomeTabOpenedInMemory = true;
-      chrome.storage.local.get("welcomeTabOpened").then(({ welcomeTabOpened }) => {
-        if (welcomeTabOpened) return;
-        chrome.storage.local.set({ welcomeTabOpened: true });
-        chrome.tabs.create({
-          url: "https://alterlab.io/welcome?source=firefox-extension",
-          active: true,
-        });
-      });
-    }
+    // Open welcome tab — tells user they're all set, close tab and browse
+    chrome.tabs.create({
+      url: "https://alterlab.io/welcome?source=firefox-extension",
+      active: true,
+    });
   } else if (details.reason === "update") {
     console.log(
       `[AlterLab] Extension updated to v${chrome.runtime.getManifest().version}`,
@@ -284,7 +271,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "FETCH_URL") {
     handleFetchUrl(message.url)
       .then(sendResponse)
-      .catch((err) => sendResponse({ error: err.message, body: null, status: 0 }));
+      .catch((err) => sendResponse({ error: err.message, body: null }));
     return true; // async response
   }
 
@@ -868,7 +855,7 @@ async function replaySyncQueue() {
  */
 function notifySidePanels(message) {
   chrome.runtime
-    .sendMessage({ ...message, target: "sidepanel" })
+    .sendMessage(message)
     .catch(() => {
       // No listeners — side panel may be closed
     });
@@ -963,13 +950,25 @@ async function handleScrapePage(message) {
     const result = await resp.json();
     const jobId = result.job_id || result.id || null;
 
-    // Async job response: the API returns a job id with a pending status
-    const asyncStatuses = ["queued", "pending", "processing", "running"];
-    if (jobId && result.status && asyncStatuses.includes(result.status)) {
-      return await _pollJobUntilComplete(baseUrl, jobId, headers);
+    // Extract the content in the requested format
+    let content = null;
+    if (result.content) {
+      content = typeof result.content === "string"
+        ? result.content
+        : JSON.stringify(result.content, null, 2);
+    } else if (result.text) {
+      content = result.text;
+    } else if (result.markdown) {
+      content = result.markdown;
+    } else if (result.html) {
+      content = result.html;
+    } else if (result.data) {
+      content = JSON.stringify(result.data, null, 2);
+    } else {
+      content = JSON.stringify(result, null, 2);
     }
 
-    return { error: null, content: _extractContent(result), jobId };
+    return { error: null, content, jobId };
   } catch (err) {
     return {
       error: err.message || "Network error — check your connection",
@@ -977,85 +976,6 @@ async function handleScrapePage(message) {
       jobId: null,
     };
   }
-}
-
-/**
- * Poll GET /api/v1/jobs/{jobId} until the job reaches a terminal state.
- * Polls every 2 seconds and gives up after 90 seconds.
- */
-async function _pollJobUntilComplete(baseUrl, jobId, headers) {
-  const POLL_INTERVAL_MS = 2000;
-  const TIMEOUT_MS = 90000;
-  const pollHeaders = { ...headers };
-  delete pollHeaders["Content-Type"];
-
-  const deadline = Date.now() + TIMEOUT_MS;
-
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-
-    let pollResp;
-    try {
-      pollResp = await fetch(`${baseUrl}/api/v1/jobs/${encodeURIComponent(jobId)}`, {
-        method: "GET",
-        headers: pollHeaders,
-      });
-    } catch (networkErr) {
-      return {
-        error: networkErr.message || "Network error while polling job status",
-        content: null,
-        jobId,
-      };
-    }
-
-    if (!pollResp.ok) {
-      const errBody = await pollResp.json().catch(() => ({}));
-      return {
-        error: errBody.detail || `Job polling failed: HTTP ${pollResp.status}`,
-        content: null,
-        jobId,
-      };
-    }
-
-    const job = await pollResp.json();
-    const status = job.status || "";
-
-    if (status === "succeeded" || status === "completed") {
-      return { error: null, content: _extractContent(job.result || job), jobId };
-    }
-
-    if (status === "failed" || status === "error") {
-      const reason =
-        (job.result && job.result.error) ||
-        job.error ||
-        "Scrape job failed on the server.";
-      return { error: reason, content: null, jobId };
-    }
-    // Still queued/processing: keep polling
-  }
-
-  return {
-    error: `Scrape timed out after ${TIMEOUT_MS / 1000}s \u2014 job ${jobId} is still processing. Check your dashboard for results.`,
-    content: null,
-    jobId,
-  };
-}
-
-/**
- * Extract displayable content from a scrape result or job result object.
- */
-function _extractContent(result) {
-  if (!result) return "";
-  if (result.content) {
-    return typeof result.content === "string"
-      ? result.content
-      : JSON.stringify(result.content, null, 2);
-  }
-  if (result.text) return result.text;
-  if (result.markdown) return result.markdown;
-  if (result.html) return result.html;
-  if (result.data) return JSON.stringify(result.data, null, 2);
-  return JSON.stringify(result, null, 2);
 }
 
 // ---------------------------------------------------------------------------
@@ -1229,6 +1149,36 @@ chrome.cookies.onChanged.addListener((changeInfo) => {
 });
 
 
+// Hands signed-out state (#42874): a 401 from any Hands poller stops the alarms; they resume
+// when the user signs in (API key saved or dashboard session cookie set).
+let handsSignedOut = false;
+function handsSignOut() {
+  if (handsSignedOut) return;
+  handsSignedOut = true;
+  chrome.alarms.clear(AlterLabHandsApprovals.POLL_ALARM);
+  chrome.alarms.clear(AlterLabHandsLocal.DISCOVER_ALARM);
+  chrome.storage.local.set({ handsSignedOut: true });
+  chrome.action.setTitle({ title: "AlterLab (signed out: sign in to resume Hands)" });
+}
+function handsResume() {
+  if (!handsSignedOut) return;
+  handsSignedOut = false;
+  chrome.storage.local.remove("handsSignedOut");
+  chrome.action.setTitle({ title: "AlterLab" });
+  chrome.alarms.create(AlterLabHandsApprovals.POLL_ALARM, { periodInMinutes: AlterLabHandsApprovals.POLL_MINUTES });
+  chrome.alarms.create(AlterLabHandsLocal.DISCOVER_ALARM, { periodInMinutes: AlterLabHandsLocal.DISCOVER_MINUTES });
+  AlterLabHandsApprovals.poll(handsApprovalDeps).catch(() => {});
+  AlterLabHandsCredentials.poll(handsCredentialDeps).catch(() => {});
+  AlterLabHandsLocal.discover(handsLocalDeps).catch(() => {});
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.apiKey && changes.apiKey.newValue) handsResume();
+});
+chrome.cookies.onChanged.addListener((info) => {
+  const domain = String(info.cookie.domain || "").replace(/^\./, "");
+  if (!info.removed && (domain === "alterlab.io" || domain.endsWith(".alterlab.io"))) handsResume();
+});
+
 // BYOS session freshness: cookie monitoring for domains with a saved session
 AlterLabByos.startMonitor({
   chrome,
@@ -1245,6 +1195,7 @@ const handsPendingById = new Map();
 const handsApprovalDeps = {
   fetch: (...args) => fetch(...args),
   baseUrl: ALTERLAB_DEFAULT_API_URL,
+  onUnauthorized: () => handsSignOut(),
   notify: async (id, options, req) => {
     handsPendingById.set(req.id, req);
     // Firefox notifications have no buttons: a click opens the dashboard to decide.
@@ -1271,6 +1222,7 @@ const handsCredentialDeps = {
   baseUrl: ALTERLAB_DEFAULT_API_URL,
   // Session cookie only: approvals and credentials are the user's, never an API key's.
   headers: async () => ({}),
+  onUnauthorized: () => handsSignOut(),
   notify: async (id, options) => {
     const { buttons, ...plain } = options;
     chrome.notifications.create(id, { ...plain, iconUrl: "icons/icon128.png" });
@@ -1295,10 +1247,61 @@ chrome.notifications.onClicked.addListener((id) => {
   }
 });
 
+// Hands local execution (#42684): asking for site access needs a user gesture, so the task
+// raises a notification and the click (a gesture) calls chrome.permissions.request.
+const HANDS_LOCAL_PERM_PREFIX = "alterlab-hands-local-perm:";
+const HANDS_LOCAL_PERM_WAIT_MS = 120000;
+const handsLocalPermWaiters = new Map();
+function requestHandsLocalPermission(task, origins) {
+  return new Promise((resolve) => {
+    const id = HANDS_LOCAL_PERM_PREFIX + task.id;
+    const timer = setTimeout(() => {
+      handsLocalPermWaiters.delete(id);
+      chrome.notifications.clear(id);
+      resolve("timeout");
+    }, HANDS_LOCAL_PERM_WAIT_MS);
+    handsLocalPermWaiters.set(id, { origins, resolve, timer });
+    const hosts = (task.domains || []).join(", ");
+    chrome.notifications.create(id, {
+      type: "basic",
+      iconUrl: "icons/icon128.png",
+      title: "AlterLab agent needs site access",
+      message: `Click to allow AlterLab to work on ${hosts}${task.reason ? ` — ${task.reason}` : ""}`,
+      requireInteraction: true,
+    });
+  });
+}
+chrome.notifications.onClicked.addListener((id) => {
+  const waiter = handsLocalPermWaiters.get(id);
+  if (!waiter) return;
+  handsLocalPermWaiters.delete(id);
+  clearTimeout(waiter.timer);
+  chrome.notifications.clear(id);
+  chrome.permissions
+    .request({ origins: waiter.origins })
+    .then((granted) => waiter.resolve(granted ? "granted" : "denied"))
+    .catch(() => waiter.resolve("denied"));
+});
+chrome.notifications.onClosed.addListener((id, byUser) => {
+  const waiter = handsLocalPermWaiters.get(id);
+  if (!waiter || !byUser) return;
+  handsLocalPermWaiters.delete(id);
+  clearTimeout(waiter.timer);
+  waiter.resolve("denied");
+});
 // Hands local execution (#38946): run local-mode tasks in a dedicated tab of this profile.
 const handsLocalDeps = {
   fetch: (...args) => fetch(...args),
   baseUrl: ALTERLAB_DEFAULT_API_URL,
+  // Key-only sign-in: the configured API key authenticates polling when no dashboard cookie exists.
+  headers: async () => {
+    const { apiKey } = await loadConfig();
+    return apiKey ? { "X-API-Key": apiKey } : {};
+  },
+  hasPermission: (origins) => chrome.permissions.contains({ origins }),
+  requestPermission: (task, origins) => requestHandsLocalPermission(task, origins),
+  onUnauthorized: () => handsSignOut(),
+  onError: (task, err) => console.warn("[AlterLab] Hands local task failed:", task.id, err),
   running: new Map(),
   newAbort: () => new AbortController(),
   setBadge: (text) => chrome.action.setBadgeText({ text }),

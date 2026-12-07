@@ -35,6 +35,7 @@ const AUTH_COOKIE_PATTERNS = [
   /^li_at$/i, // LinkedIn
   /^JSESSIONID$/i, // Java apps
   /^connect\.sid$/i, // Express.js
+  /^_ga_/i, // Not auth but often needed
   /^laravel_session$/i, // Laravel
   /^PHPSESSID$/i, // PHP
   /^ASP\.NET_SessionId$/i, // ASP.NET
@@ -51,7 +52,6 @@ const elements = {
   keySelectorStatus: document.getElementById("keySelectorStatus"),
   loginView: document.getElementById("loginView"),
   loginBtn: document.getElementById("loginBtn"),
-  loginStatus: document.getElementById("loginStatus"),
   signupLink: document.getElementById("signupLink"),
   captureView: document.getElementById("captureView"),
   apiKeyInput: document.getElementById("apiKeyInput"),
@@ -204,10 +204,6 @@ function bindEvents() {
 
 function bindAuthMessageListener() {
   chrome.runtime.onMessage.addListener((message) => {
-    // Background notifications are targeted at the side panel; ignore them so
-    // the popup does not switch views unexpectedly.
-    if (message.target === "sidepanel") return;
-
     if (message.type === "CONFIG_UPDATED") {
       // Background auto-configured after login detection — refresh popup
       showCaptureView();
@@ -417,30 +413,17 @@ async function handleKeySelect(keyInfo, apiUrl) {
 // Login / Signup
 // ---------------------------------------------------------------------------
 
-// Open a tab and only close the popup once it exists, so a failed tab
-// creation never leaves the user with a blank popup.
-async function openTabThenClose(url, failureMessage) {
-  if (elements.loginStatus) hideStatus(elements.loginStatus);
-  try {
-    await chrome.tabs.create({ url, active: true });
-    // Close popup — when user comes back, the next popup open will re-check auth
-    window.close();
-  } catch (err) {
-    if (elements.loginStatus) {
-      showStatus(elements.loginStatus, "error", (err && err.message) || failureMessage);
-    }
-  }
-}
-
 function handleLogin() {
   const apiUrl = elements.apiUrlInput
     ? elements.apiUrlInput.value.trim()
     : DEFAULT_API_URL;
   const baseUrl = normalizeUrl(apiUrl || DEFAULT_API_URL);
-  return openTabThenClose(
-    `${baseUrl}/signin?source=extension`,
-    "Could not open sign-in tab. Please try again.",
-  );
+  chrome.tabs.create({
+    url: `${baseUrl}/login?source=extension`,
+    active: true,
+  });
+  // Close popup — when user comes back, the next popup open will re-check auth
+  window.close();
 }
 
 function handleSignup() {
@@ -448,10 +431,11 @@ function handleSignup() {
     ? elements.apiUrlInput.value.trim()
     : DEFAULT_API_URL;
   const baseUrl = normalizeUrl(apiUrl || DEFAULT_API_URL);
-  return openTabThenClose(
-    `${baseUrl}/register?utm_source=extension&utm_medium=popup&utm_campaign=extension-install`,
-    "Could not open sign-up tab. Please try again.",
-  );
+  chrome.tabs.create({
+    url: `${baseUrl}/register?utm_source=extension&utm_medium=popup&utm_campaign=extension-install`,
+    active: true,
+  });
+  window.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -486,11 +470,11 @@ async function handleSaveKey() {
     return;
   }
 
-  if (!apiKey.startsWith("sk_live_")) {
+  if (!/^(?:sk|alk)_live_/.test(apiKey)) {
     showStatus(
       elements.setupStatus,
       "error",
-      'API key should start with "sk_live_".',
+      'API key should start with "alk_live_" (or legacy "sk_live_").',
     );
     return;
   }
@@ -913,9 +897,6 @@ async function handleSaveToAlterLab() {
 
     // Notify background to update badge
     chrome.runtime.sendMessage({ type: "SESSION_SAVED", domain: currentDomain });
-
-    // Show referral prompt after first successful save
-    maybeShowReferralPrompt(config);
   } catch (err) {
     showStatus(
       elements.captureStatus,
@@ -932,52 +913,10 @@ async function handleSaveToAlterLab() {
 }
 
 // ---------------------------------------------------------------------------
-// Referral Prompt (shown once after first session save)
+// Referral view (dismiss only). The API-key referral fetch was removed in
+// #42704: the endpoint it called never existed and /referral/my-link needs a
+// session login, so the extension cannot obtain a link with an API key.
 // ---------------------------------------------------------------------------
-
-/**
- * Check if the referral prompt should be shown (first save only).
- * Fetches referral URL from the API and displays the prompt.
- * Silently skips if the endpoint doesn't exist yet or returns an error.
- */
-async function maybeShowReferralPrompt(config) {
-  try {
-    const stored = await new Promise((resolve) => {
-      chrome.storage.local.get(["referralPromptShown"], (result) => {
-        resolve(result);
-      });
-    });
-
-    if (stored.referralPromptShown) return;
-
-    // Fetch referral link from API — graceful degradation if endpoint doesn't exist
-    const resp = await fetch(`${config.apiUrl}/api/v1/referral/link`, {
-      method: "GET",
-      headers: { "X-API-Key": config.apiKey },
-    });
-
-    if (!resp.ok) return; // Silently skip — endpoint may not be deployed yet
-
-    const data = await resp.json();
-    const referralUrl = data.referral_url || data.url || "";
-
-    if (!referralUrl) return;
-
-    // Mark as shown before displaying (prevent re-show on popup reopen)
-    await new Promise((resolve) => {
-      chrome.storage.local.set({ referralPromptShown: true }, resolve);
-    });
-
-    showReferralView(referralUrl);
-  } catch {
-    // Network error or API not available — silently skip
-  }
-}
-
-function showReferralView(referralUrl) {
-  elements.referralUrlInput.value = referralUrl;
-  elements.referralView.classList.remove("al-hidden");
-}
 
 function hideReferralView() {
   elements.referralView.classList.add("al-hidden");

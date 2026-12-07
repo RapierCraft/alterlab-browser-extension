@@ -35,6 +35,7 @@ const AUTH_COOKIE_PATTERNS = [
   /^li_at$/i, // LinkedIn
   /^JSESSIONID$/i, // Java apps
   /^connect\.sid$/i, // Express.js
+  /^_ga_/i, // Not auth but often needed
   /^laravel_session$/i, // Laravel
   /^PHPSESSID$/i, // PHP
   /^ASP\.NET_SessionId$/i, // ASP.NET
@@ -176,11 +177,11 @@ async function handleSaveKey() {
     return;
   }
 
-  if (!apiKey.startsWith("sk_live_")) {
+  if (!/^(?:sk|alk)_live_/.test(apiKey)) {
     showStatus(
       elements.setupStatus,
       "error",
-      'API key should start with "sk_live_".',
+      'API key should start with "alk_live_" (or legacy "sk_live_").',
     );
     return;
   }

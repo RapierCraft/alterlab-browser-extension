@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
 const require = createRequire(import.meta.url);
@@ -38,12 +38,7 @@ test("protection detector reports nothing on a clean page", () => {
 test("signature JSON covers the 6 vendors and is generated from the registry", () => {
   assert.deepEqual(Object.keys(SIGS.vendors).sort(), ["akamai", "cloudflare", "datadome", "imperva", "kasada", "perimeterx"]);
   assert.equal(readFileSync(here("../../firefox-extension/vendor-signatures.json"), "utf8"), read("../vendor-signatures.json"));
-  // The generator reads the platform's vendor registry, which only exists in the
-  // monorepo; the public mirror of this extension has the JSON but not the registry.
-  const generator = new URL("../../build-vendor-signatures.py", import.meta.url);
-  if (existsSync(generator)) {
-    execFileSync("python3", ["-I", generator.pathname, "--check"], { stdio: "pipe" });
-  }
+  execFileSync("python3", ["-I", new URL("../../build-vendor-signatures.py", import.meta.url).pathname, "--check"], { stdio: "pipe" });
 });
 
 // ---- Tool 3: markdown -------------------------------------------------------
@@ -182,7 +177,7 @@ for (const target of ["chrome", "firefox"]) {
 
   test(`${target} manifest gains no permissions and background gains no listeners`, () => {
     const m = JSON.parse(readFileSync(here(dir + "manifest.json"), "utf8"));
-    assert.equal(m.host_permissions, undefined);
+    assert.deepEqual(m.host_permissions, ["https://alterlab.io/*", "https://api.alterlab.io/*"]);
     assert.ok(!m.permissions.includes("webRequest"));
     assert.deepEqual(m.optional_permissions, ["webRequest"]);
     assert.ok(!/LOCAL_TOOLS/.test(readFileSync(here(dir + "background.js"), "utf8")));

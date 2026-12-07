@@ -1116,12 +1116,6 @@
         color: var(--success);
       }
 
-      .status.info {
-        background: rgba(168, 162, 158, 0.1);
-        border: 1px solid var(--border);
-        color: var(--text-muted);
-      }
-
       .status.error {
         background: rgba(239, 68, 68, 0.1);
         border: 1px solid rgba(239, 68, 68, 0.3);
@@ -2840,22 +2834,22 @@
     </div>
 
     <!-- Tab Bar -->
-    <div class="tab-bar" role="tablist" aria-label="Side panel navigation">
-      <button class="active" data-tab="inspect" role="tab" aria-selected="true" aria-controls="panel-inspect" id="tab-inspect">
+    <div class="tab-bar">
+      <button class="active" data-tab="inspect">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="11" cy="11" r="8"/>
           <line x1="21" y1="21" x2="16.65" y2="16.65"/>
         </svg>
         Inspect
       </button>
-      <button data-tab="scrape" role="tab" aria-selected="false" aria-controls="panel-scrape" id="tab-scrape">
+      <button data-tab="scrape">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="4 17 10 11 4 5"/>
           <line x1="12" y1="19" x2="20" y2="19"/>
         </svg>
         Scrape
       </button>
-      <button data-tab="meta" role="tab" aria-selected="false" aria-controls="panel-meta" id="tab-meta">
+      <button data-tab="meta">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 7V4h16v3"/>
           <path d="M9 20h6"/>
@@ -2863,7 +2857,7 @@
         </svg>
         Meta
       </button>
-      <button data-tab="cookies" role="tab" aria-selected="false" aria-controls="panel-cookies" id="tab-cookies">
+      <button data-tab="cookies">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5"/>
           <path d="M8.5 8.5v.01"/>
@@ -2874,7 +2868,7 @@
         </svg>
         Cookies
       </button>
-      <button data-tab="headers" role="tab" aria-selected="false" aria-controls="panel-headers" id="tab-headers">
+      <button data-tab="headers">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 12h16"/>
           <path d="M4 6h16"/>
@@ -2883,27 +2877,27 @@
         </svg>
         Headers
       </button>
-      <button data-tab="network" role="tab" aria-selected="false" aria-controls="panel-network" id="tab-network">
+      <button data-tab="network">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
         </svg>
         Network
       </button>
-      <button data-tab="selector" role="tab" aria-selected="false" aria-controls="panel-selector" id="tab-selector">
+      <button data-tab="selector">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/>
           <path d="M13 13l6 6"/>
         </svg>
         Selector
       </button>
-      <button data-tab="capture" role="tab" aria-selected="false" aria-controls="panel-capture" id="tab-capture">
+      <button data-tab="capture">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 2a10 10 0 1 0 10 10H12V2z"/>
           <path d="M21.18 8.02c-1-2.3-2.85-4.17-5.18-5.18"/>
         </svg>
         Capture
       </button>
-      <button data-tab="job" role="tab" aria-selected="false" aria-controls="panel-job" id="tab-job">
+      <button data-tab="job">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
           <line x1="8" y1="21" x2="16" y2="21"/>
@@ -2911,14 +2905,14 @@
         </svg>
         Job
       </button>
-      <button data-tab="account" role="tab" aria-selected="false" aria-controls="panel-account" id="tab-account">
+      <button data-tab="account">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
           <circle cx="12" cy="7" r="4"/>
         </svg>
         Account
       </button>
-      <button data-tab="tools" role="tab" aria-selected="false" aria-controls="panel-tools" id="tab-tools">
+      <button data-tab="tools">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
         </svg>
@@ -2927,7 +2921,7 @@
     </div>
 
     <!-- ============ INSPECT TAB ============ -->
-    <div class="tab-panel active" role="tabpanel" id="panel-inspect" aria-labelledby="tab-inspect">
+    <div class="tab-panel active" id="panel-inspect">
       <!-- Score -->
       <div class="card" id="scoreCard">
         <div class="score-ring">
@@ -3062,7 +3056,7 @@
     </div>
 
     <!-- ============ SCRAPE TAB ============ -->
-    <div class="tab-panel" role="tabpanel" id="panel-scrape" aria-labelledby="tab-scrape">
+    <div class="tab-panel" id="panel-scrape">
       <!-- Format Picker -->
       <div class="card">
         <div class="card-header">
@@ -3166,7 +3160,7 @@
     </div>
 
     <!-- ============ META TAB (SEO Analyzer) ============ -->
-    <div class="tab-panel" role="tabpanel" id="panel-meta" aria-labelledby="tab-meta">
+    <div class="tab-panel" id="panel-meta">
       <!-- SEO Score -->
       <div class="card" id="seoScoreCard">
         <div class="score-ring">
@@ -3262,7 +3256,7 @@
     </div>
 
     <!-- ============ COOKIES TAB (Inspector) ============ -->
-    <div class="tab-panel" role="tabpanel" id="panel-cookies" aria-labelledby="tab-cookies">
+    <div class="tab-panel" id="panel-cookies">
       <!-- Stats summary -->
       <div class="ci-stats">
         <div class="ci-stat">
@@ -3332,7 +3326,7 @@
     </div>
 
     <!-- ============ NETWORK TAB ============ -->
-    <div class="tab-panel" role="tabpanel" id="panel-network" aria-labelledby="tab-network">
+    <div class="tab-panel" id="panel-network">
       <!-- Controls -->
       <div class="card" style="padding: 10px 14px;">
         <div style="display: flex; align-items: center; gap: 8px;">
@@ -3389,7 +3383,7 @@
     </div>
 
     <!-- ============ HEADERS TAB ============ -->
-    <div class="tab-panel" role="tabpanel" id="panel-headers" aria-labelledby="tab-headers">
+    <div class="tab-panel" id="panel-headers">
       <!-- Stats bar -->
       <div class="hdr-stats">
         <span class="hdr-stat-count"><strong id="hdrRequestCount">0</strong> requests</span>
@@ -3434,7 +3428,7 @@
     </div>
 
     <!-- ============ SELECTOR TAB ============ -->
-    <div class="tab-panel" role="tabpanel" id="panel-selector" aria-labelledby="tab-selector">
+    <div class="tab-panel" id="panel-selector">
       <!-- Activation card -->
       <div class="card">
         <div class="card-header">
@@ -3481,7 +3475,7 @@
     </div>
 
     <!-- ============ CAPTURE TAB ============ -->
-    <div class="tab-panel" role="tabpanel" id="panel-capture" aria-labelledby="tab-capture">
+    <div class="tab-panel" id="panel-capture">
       <div class="card">
         <div class="card-header">
           <span class="card-title">Cookies</span>
@@ -3545,7 +3539,7 @@
     </div>
 
     <!-- ============ JOB TAB ============ -->
-    <div class="tab-panel" role="tabpanel" id="panel-job" aria-labelledby="tab-job">
+    <div class="tab-panel" id="panel-job">
       <div class="card">
         <div class="card-header">
           <span class="card-title">Scrape Job Builder</span>
@@ -3615,7 +3609,7 @@
     </div>
 
     <!-- ============ TOOLS TAB (free, run locally) ============ -->
-    <div class="tab-panel" role="tabpanel" id="panel-tools" aria-labelledby="tab-tools">
+    <div class="tab-panel" id="panel-tools">
       <div class="card">
         <div class="card-header">
           <span class="card-title">Free local tools</span>
@@ -3655,7 +3649,7 @@
     </div>
 
     <!-- ============ ACCOUNT TAB ============ -->
-    <div class="tab-panel" role="tabpanel" id="panel-account" aria-labelledby="tab-account">
+    <div class="tab-panel" id="panel-account">
       <a href="activity.html" target="_blank" rel="noopener" class="btn" id="connectActivityLink">Connected sites and activity</a>
       <!-- Not connected state -->
       <!-- BYOS automatic session refresh (off by default) -->
@@ -3718,7 +3712,7 @@
             <span class="label">Credits</span>
             <span class="value" id="accountCredits">---</span>
           </div>
-          <div class="credits-bar" style="display: none">
+          <div class="credits-bar">
             <div class="credits-bar-fill" id="creditsBarFill" style="width: 0%"></div>
           </div>
           <div class="account-row">

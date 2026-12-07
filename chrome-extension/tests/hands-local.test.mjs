@@ -114,3 +114,92 @@ test("stop aborts the in-flight poll instantly, closes the tab and tells the API
   assert.ok(calls.some((c) => c.url.endsWith("/local/stop") && c.init.method === "POST"));
   assert.equal(deps.running.size, 0);
 });
+
+test("discover reports runTask failure and sends key header", async () => {
+  const calls = [];
+  const errors = [];
+  const { deps } = makeDeps([], calls, {
+    headers: async () => ({ "X-API-Key": "k123" }),
+    onError: (t, err) => errors.push(err.message),
+    openTab: async () => {
+      throw new Error("Cannot access contents of the page");
+    },
+  });
+  const origFetch = deps.fetch;
+  deps.fetch = async (url, init = {}) => {
+    if (url.endsWith("/local/tasks")) {
+      calls.push({ url, init });
+      return { ok: true, json: async () => [task] };
+    }
+    return origFetch(url, init);
+  };
+  await H.discover(deps);
+  await new Promise((r) => setTimeout(r, 20));
+  const fail = calls.find((c) => c.url.endsWith("/tasks/t1/local/fail"));
+  assert.ok(fail, "failure must be reported");
+  assert.deepEqual(JSON.parse(fail.init.body), { failure_reason: "local_run_error" });
+  assert.deepEqual(errors, ["Cannot access contents of the page"]);
+  assert.ok(calls.length >= 2);
+  for (const c of calls) assert.equal(c.init.headers["X-API-Key"], "k123", c.url);
+  assert.equal(deps.running.size, 0);
+});
+
+test("unpermitted site: denial fails the task fast and never opens a tab", async () => {
+  const calls = [];
+  let opened = false;
+  let asked = null;
+  const { deps } = makeDeps([], calls, {
+    hasPermission: async () => false,
+    requestPermission: async (t, origins) => {
+      asked = origins;
+      return "denied";
+    },
+    openTab: async () => {
+      opened = true;
+      return 7;
+    },
+  });
+  const started = Date.now();
+  await H.runTask(deps, task);
+  assert.ok(Date.now() - started < 5000);
+  assert.equal(opened, false);
+  assert.ok(asked.includes("https://example.com/*") && asked.includes("https://*.example.com/*"));
+  const fail = calls.find((c) => c.url.endsWith("/local/fail"));
+  assert.deepEqual(JSON.parse(fail.init.body), { failure_reason: "local_permission_denied" });
+  assert.equal(deps.running.size, 0);
+});
+
+test("unpermitted site: no answer reports permission_required; granted runs the task", async () => {
+  const calls = [];
+  const { deps } = makeDeps([], calls, { hasPermission: async () => false, requestPermission: async () => "timeout" });
+  await H.runTask(deps, task);
+  const fail = calls.find((c) => c.url.endsWith("/local/fail"));
+  assert.deepEqual(JSON.parse(fail.init.body), { failure_reason: "permission_required" });
+
+  const calls2 = [];
+  const { deps: d2, state } = makeDeps([], calls2, { hasPermission: async () => false, requestPermission: async () => "granted" });
+  await H.runTask(d2, task);
+  assert.ok(!calls2.some((c) => c.url.endsWith("/local/fail")));
+  assert.deepEqual(state.closed, [7]);
+});
+
+test("discover reports 401 as signed out and runs nothing", async () => {
+  let signedOut = 0;
+  const { deps } = makeDeps([], [], { fetch: async () => ({ ok: false, status: 401 }), onUnauthorized: () => signedOut++ });
+  assert.deepEqual(await H.discover(deps), []);
+  assert.equal(signedOut, 1);
+});
+
+test("bodiless requests carry no Content-Type", async () => {
+  const calls = [];
+  const { deps } = makeDeps([], calls, {
+    headers: async () => ({ "X-API-Key": "k" }),
+    fetch: async (url, init = {}) => { calls.push({ url, init }); return { ok: true, json: async () => [] }; },
+  });
+  await H.discover(deps);
+  assert.equal(calls[0].init.headers["Content-Type"], undefined);
+  assert.equal(calls[0].init.headers["X-API-Key"], "k");
+  await H.stopTask(Object.assign(deps, { running: new Map([["t1", { task, tabId: 1 }]]) }), "t1");
+  const post = calls.find((c) => c.url.endsWith("/local/stop"));
+  assert.equal(post.init.headers["Content-Type"], undefined);
+});
