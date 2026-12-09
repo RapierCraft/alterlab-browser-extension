@@ -1044,12 +1044,6 @@ label {
   color: var(--al-success);
 }
 
-.status.info {
-  background: var(--al-bg-input);
-  border: 1px solid var(--al-border);
-  color: var(--al-text-muted);
-}
-
 .status.error {
   background: var(--al-error-muted);
   border: 1px solid var(--al-error);

@@ -68,6 +68,11 @@
       headers: await headersOf(deps),
       credentials: "include",
     });
+    if (resp.status === 401) {
+      // Signed out: tell the host to stop polling instead of re-asking every minute (#42874).
+      if (deps.onUnauthorized) deps.onUnauthorized();
+      return [];
+    }
     if (!resp.ok) return [];
     const body = await resp.json();
     const rows = Array.isArray(body) ? body : (body && body.requests) || [];

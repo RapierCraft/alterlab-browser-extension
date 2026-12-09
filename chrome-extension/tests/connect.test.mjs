@@ -115,7 +115,11 @@ test("manifests request no all_urls host permission", () => {
     for (const key of ["host_permissions", "optional_host_permissions", "permissions", "optional_permissions"]) {
       assert.ok(!(m[key] || []).includes("<all_urls>"), `${p} ${key}`);
     }
-    assert.equal(m.host_permissions, undefined, `${p} required host_permissions`);
+    assert.deepEqual(
+      m.host_permissions,
+      ["https://alterlab.io/*", "https://api.alterlab.io/*"],
+      `${p} required host_permissions are AlterLab's own origins only`,
+    );
     // Ceiling so runtime permissions.request for a single origin is allowed.
     assert.deepEqual(m.optional_host_permissions, ["https://*/*", "http://*/*"], p);
   }

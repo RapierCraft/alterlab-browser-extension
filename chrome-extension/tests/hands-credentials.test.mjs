@@ -145,3 +145,17 @@ test("extension uses the session proxy, needs no short code and never an API key
   const body = JSON.parse(calls.find((c) => c.url.endsWith("/provide")).init.body);
   assert.ok(!("short_code" in body));
 });
+
+test("credential poll reports 401 as signed out", async () => {
+  const C = require("../hands-credentials.js");
+  let signedOut = 0;
+  const d = {
+    baseUrl: "https://api.test",
+    headers: async () => ({}),
+    fetch: async () => ({ ok: false, status: 401 }),
+    notify: async () => assert.fail("no notification when signed out"),
+    onUnauthorized: () => signedOut++,
+  };
+  assert.deepEqual(await C.poll(d), []);
+  assert.equal(signedOut, 1);
+});

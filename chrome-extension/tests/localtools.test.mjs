@@ -182,7 +182,7 @@ for (const target of ["chrome", "firefox"]) {
 
   test(`${target} manifest gains no permissions and background gains no listeners`, () => {
     const m = JSON.parse(readFileSync(here(dir + "manifest.json"), "utf8"));
-    assert.equal(m.host_permissions, undefined);
+    assert.deepEqual(m.host_permissions, ["https://alterlab.io/*", "https://api.alterlab.io/*"]);
     assert.ok(!m.permissions.includes("webRequest"));
     assert.deepEqual(m.optional_permissions, ["webRequest"]);
     assert.ok(!/LOCAL_TOOLS/.test(readFileSync(here(dir + "background.js"), "utf8")));

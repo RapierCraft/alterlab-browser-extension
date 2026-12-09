@@ -233,16 +233,48 @@
 
   // ---- task channel client ----------------------------------------------------------------
 
-  function call(deps, ctx, path, init) {
+  /** Extra request headers: a plain object, or a (possibly async) function, e.g. the API key. */
+  async function extraHeaders(deps) {
+    const h = typeof deps.headers === "function" ? await deps.headers() : deps.headers;
+    return h || {};
+  }
+
+  async function call(deps, ctx, path, init) {
+    const extra = await extraHeaders(deps);
     return deps.fetch(`${deps.baseUrl}${API}${path}`, {
       credentials: "include",
       ...init,
-      headers: { "Content-Type": "application/json", ...(deps.headers || {}), ...((init || {}).headers || {}) },
+      headers: {
+        ...((init || {}).body ? { "Content-Type": "application/json" } : {}),
+        ...extra,
+        ...((init || {}).headers || {}),
+      },
     });
+  }
+
+  /** Tell the API the task cannot run, with a typed reason, so it fails now instead of at TTL. */
+  async function reportFailure(deps, taskId, reason) {
+    try {
+      await call(deps, null, `/tasks/${taskId}/local/fail`, {
+        method: "POST",
+        body: JSON.stringify({ failure_reason: reason }),
+      });
+    } catch (_) {
+      /* offline: the API closes the task at its TTL */
+    }
+  }
+
+  function originsOf(domains) {
+    return (domains || []).flatMap((d) => [`https://${d}/*`, `https://*.${d}/*`, `http://${d}/*`, `http://*.${d}/*`]);
   }
 
   async function listTasks(deps) {
     const resp = await call(deps, null, "/local/tasks", {});
+    if (resp.status === 401) {
+      // Signed out: tell the host to stop discovering instead of re-asking every minute (#42874).
+      if (deps.onUnauthorized) deps.onUnauthorized();
+      return [];
+    }
     if (!resp.ok) return [];
     const rows = await resp.json();
     return Array.isArray(rows) ? rows : [];
@@ -269,8 +301,27 @@
     return true;
   }
 
+  /** Site access gate: true when the task may run. Otherwise the task is failed with a typed reason. */
+  async function ensurePermission(deps, task) {
+    if (!deps.hasPermission) return true;
+    const origins = originsOf(task.domains);
+    if (await deps.hasPermission(origins)) return true;
+    const outcome = deps.requestPermission ? await deps.requestPermission(task, origins) : "timeout";
+    if (outcome === "granted") return true;
+    await reportFailure(deps, task.id, outcome === "denied" ? "local_permission_denied" : "permission_required");
+    return false;
+  }
+
   async function runTask(deps, task) {
     if (deps.running.has(task.id)) return;
+    deps.running.set(task.id, { task, tabId: null, stopped: false, abort: null, pending: true });
+    let allowed = false;
+    try {
+      allowed = await ensurePermission(deps, task);
+    } finally {
+      if (!allowed) deps.running.delete(task.id);
+    }
+    if (!allowed) return;
     const tabId = await deps.openTab(task.start_url);
     const ctx = { task, tabId, stopped: false, abort: null };
     deps.running.set(task.id, ctx);
@@ -304,7 +355,13 @@
   async function discover(deps) {
     const tasks = await listTasks(deps);
     for (const task of tasks) {
-      if (!deps.running.has(task.id)) runTask(deps, task).catch(() => deps.running.delete(task.id));
+      if (!deps.running.has(task.id)) {
+        runTask(deps, task).catch((err) => {
+          deps.running.delete(task.id);
+          if (deps.onError) deps.onError(task, err);
+          return reportFailure(deps, task.id, "local_run_error");
+        });
+      }
     }
     return tasks;
   }
