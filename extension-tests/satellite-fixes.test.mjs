@@ -4,11 +4,14 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const root = new URL("../", import.meta.url);
-const read = (ext, f) => readFileSync(new URL(`${ext}-extension/${f}`, root), "utf8");
+const read = (ext, f) =>
+  readFileSync(new URL(`${ext}-extension/${f}`, root), "utf8");
 const BOTH = ["chrome", "firefox"];
 
 function loadFn(src, name) {
-  const m = src.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}\\n`));
+  const m = src.match(
+    new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}\\n`),
+  );
   assert.ok(m, `${name} not found`);
   const ctx = {};
   vm.runInNewContext(`${m[0]}; this.fn = ${name};`, ctx);
@@ -18,7 +21,9 @@ function loadFn(src, name) {
 for (const ext of BOTH) {
   test(`${ext}: robots parser shares one group across consecutive User-agent lines (#5753)`, () => {
     const parse = loadFn(read(ext, "sidepanel.js"), "parseRobotsTxt");
-    const r = parse("User-agent: GPTBot\nUser-agent: CCBot\nDisallow: /private\n\nUser-agent: *\nAllow: /\n");
+    const r = parse(
+      "User-agent: GPTBot\nUser-agent: CCBot\nDisallow: /private\n\nUser-agent: *\nAllow: /\n",
+    );
     const j = (v) => JSON.stringify(v);
     assert.equal(j(r.groups.gptbot.disallow), j(["/private"]));
     assert.equal(j(r.groups.ccbot.disallow), j(["/private"]));
@@ -55,7 +60,10 @@ for (const ext of BOTH) {
   test(`${ext}: scrape polls async jobs and fetch errors keep a status (#5771, #5754)`, () => {
     const bg = read(ext, "background.js");
     assert.match(bg, /_pollJobUntilComplete\(baseUrl, jobId, headers\)/);
-    assert.match(bg, /sendResponse\(\{ error: err\.message, body: null, status: 0 \}\)/);
+    assert.match(
+      bg,
+      /sendResponse\(\{ error: err\.message, body: null, status: 0 \}\)/,
+    );
   });
 
   test(`${ext}: welcome tab opens once and notifications target the side panel (#5757, #5759)`, () => {

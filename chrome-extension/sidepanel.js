@@ -322,11 +322,15 @@ let hdrRefreshInterval = null;
 
 function bindTabNavigation() {
   const buttons = document.querySelectorAll(".tab-bar button");
-  buttons.forEach((b, i) =>
-    b.setAttribute("aria-selected", i === currentTabIndex ? "true" : "false"),
-  );
   const indicator = document.getElementById("tabBarIndicator");
   const tabBar = document.querySelector(".tab-bar");
+
+  // Expose tab semantics: role + aria-selected follow the active button
+  tabBar.setAttribute("role", "tablist");
+  buttons.forEach((b) => {
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(b.classList.contains("active")));
+  });
 
   // Position indicator on initial active tab
   requestAnimationFrame(() => {
@@ -897,7 +901,7 @@ function renderInspectTimeout() {
   els.scoreDifficulty.classList.remove("analyzing-pulse");
   els.scoreDescription.textContent =
     "Analysis timed out \u2014 try refreshing the page.";
-  els.antiBotStack.innerHTML =
+  els.antiBotTags.innerHTML =
     '<span class="antibot-tag none">Unknown</span>';
   els.signalList.innerHTML =
     '<li><span class="signal-dot yellow"></span>Analysis timed out \u2014 try refreshing</li>';
@@ -1427,12 +1431,12 @@ function bindCookieInspectorEvents() {
   const sortFields = ["name", "domain", "expiry", "size"];
   const sortLabels = { name: "Name", domain: "Domain", expiry: "Expiry", size: "Size" };
   els.ciSortBtn.addEventListener("click", () => {
-    // First click on a field = ascending, second = descending, third = next field.
-    if (ciSortAsc) {
-      ciSortAsc = false;
+    const idx = sortFields.indexOf(ciSortField);
+    const nextIdx = (idx + 1) % sortFields.length;
+    if (sortFields[nextIdx] === ciSortField) {
+      ciSortAsc = !ciSortAsc;
     } else {
-      const idx = sortFields.indexOf(ciSortField);
-      ciSortField = sortFields[(idx + 1) % sortFields.length];
+      ciSortField = sortFields[nextIdx];
       ciSortAsc = true;
     }
     els.ciSortBtn.textContent = sortLabels[ciSortField] + (ciSortAsc ? " \u2191" : " \u2193");
@@ -1449,11 +1453,7 @@ function bindCookieInspectorEvents() {
     });
   });
 
-  // Subdomains toggle — must call loadInspectorCookies() (re-fetches via
-  // browser.cookies.getAll with the updated domain filter) rather than
-  // renderInspectorCookies() (which only re-renders the already-cached
-  // ciAllCookies array). Without the full re-fetch, subdomain cookies not
-  // present in the initial fetch remain invisible after toggling.
+  // Subdomains toggle
   els.ciSubdomains.addEventListener("change", () => {
     loadInspectorCookies();
   });
@@ -2336,19 +2336,6 @@ async function handleScrapeRun() {
   els.scrapeResultsCard.classList.add("hidden");
   els.scrapeUpsell.classList.add("hidden");
 
-  // Show a "processing" hint after 3 seconds in case the job is async-queued
-  const processingHintTimer = setTimeout(() => {
-    if (els.scrapeRunBtn.disabled) {
-      els.scrapeRunBtn.innerHTML =
-        '<span class="spinner"></span> Processing...';
-      showStatus(
-        els.scrapeStatus,
-        "info",
-        "Job queued \u2014 waiting for results\u2026",
-      );
-    }
-  }, 3000);
-
   try {
     const response = await chrome.runtime.sendMessage({
       type: "SCRAPE_PAGE",
@@ -2357,9 +2344,6 @@ async function handleScrapeRun() {
       apiKey: config.apiKey,
       apiUrl: config.apiUrl,
     });
-
-    clearTimeout(processingHintTimer);
-    hideStatus(els.scrapeStatus);
 
     if (response && response.error) {
       showStatus(els.scrapeStatus, "error", escapeHtml(response.error));
@@ -2388,7 +2372,6 @@ async function handleScrapeRun() {
       showStatus(els.scrapeStatus, "error", "No content returned from scrape.");
     }
   } catch (err) {
-    clearTimeout(processingHintTimer);
     showStatus(
       els.scrapeStatus,
       "error",
@@ -2643,10 +2626,6 @@ function bindExportEvents() {
 function handleShareReport() {
   if (!currentAnalysis) {
     showToast("warning", "No analysis", "Analyze a page first before sharing.");
-    return;
-  }
-  if (currentAnalysis.score == null) {
-    showToast("warning", "Incomplete analysis", "Wait for scoring to complete before sharing.");
     return;
   }
   const share = window.AlterLabReportShare;
@@ -2995,7 +2974,7 @@ function bindAccountEvents() {
         : ALTERLAB_DEFAULT_API_URL;
       const baseUrl = normalizeUrl(apiUrl || ALTERLAB_DEFAULT_API_URL);
       chrome.tabs.create({
-        url: `${baseUrl}/signin?source=extension`,
+        url: `${baseUrl}/login?source=extension`,
         active: true,
       });
     });
@@ -3140,10 +3119,16 @@ async function fetchAccountInfo(config) {
       const data = await resp.json();
       // /auth/me returns the balance in microcents (1,000,000 = $1.00)
       const rawCredits = data.credits_remaining ?? data.credits ?? null;
-      const dollars =
+      const credits =
         typeof rawCredits === "number" ? rawCredits / 1_000_000 : null;
       els.accountCredits.textContent =
-        dollars !== null ? `$${dollars.toFixed(2)}` : "N/A";
+        credits !== null ? `$${credits.toFixed(2)}` : "N/A";
+
+      // Credits bar (assume max $100 for visual)
+      if (credits !== null) {
+        const pct = Math.min(100, (credits / 100) * 100);
+        els.creditsBarFill.style.width = `${pct}%`;
+      }
     }
   } catch (err) {
     els.accountCredits.textContent = "Unavailable";
@@ -3203,11 +3188,11 @@ async function handleConnect() {
     return;
   }
 
-  if (!apiKey.startsWith("sk_live_")) {
+  if (!/^(?:sk|alk)_live_/.test(apiKey)) {
     showStatus(
       els.accountStatus,
       "error",
-      'API key should start with "sk_live_".',
+      'API key should start with "alk_live_" (or legacy "sk_live_").',
     );
     return;
   }
@@ -3227,6 +3212,8 @@ async function handleConnect() {
       throw new Error(`Invalid API key (HTTP ${resp.status})`);
     }
 
+    // A previous failed attempt must not leave its error behind once the key validates.
+    hideStatus(els.accountStatus);
     await saveConfig(apiKey, normalizeUrl(apiUrl));
     chrome.runtime.sendMessage({ type: "CONFIG_UPDATED" });
 
@@ -3499,8 +3486,8 @@ async function handleInlineAuth(
     return;
   }
 
-  if (!apiKey.startsWith("sk_live_")) {
-    showStatus(statusEl, "error", 'API key should start with "sk_live_".');
+  if (!/^(?:sk|alk)_live_/.test(apiKey)) {
+    showStatus(statusEl, "error", 'API key should start with "alk_live_" (or legacy "sk_live_").');
     return;
   }
 
@@ -3508,8 +3495,7 @@ async function handleInlineAuth(
   connectBtn.innerHTML = '<span class="spinner"></span>';
 
   try {
-    const savedConfig = await loadConfig();
-    const apiUrl = savedConfig.apiUrl || ALTERLAB_DEFAULT_API_URL;
+    const apiUrl = ALTERLAB_DEFAULT_API_URL;
     const resp = await fetch(`${apiUrl}/api/v1/auth/me`, {
       headers: { "X-API-Key": apiKey },
     });

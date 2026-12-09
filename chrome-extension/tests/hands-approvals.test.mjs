@@ -73,3 +73,24 @@ test("human step is announced without buttons and never answered from the extens
   assert.equal(await H.respond(human, "done", deps([], calls)), false);
   assert.equal(calls.filter((c) => c.url.endsWith("/answer")).length, 0);
 });
+
+test("poll reports 401 as signed out", async () => {
+  const notes = [];
+  let signedOut = 0;
+  const d = {
+    baseUrl: "https://api.test",
+    fetch: async () => ({ ok: false, status: 401, json: async () => ({}) }),
+    notify: async (...a) => notes.push(a),
+    onUnauthorized: () => signedOut++,
+  };
+  assert.deepEqual(await H.poll(d), []);
+  assert.equal(signedOut, 1);
+  assert.equal(notes.length, 0);
+});
+
+test("a non-401 failure does not report signed out", async () => {
+  let signedOut = 0;
+  const d = { baseUrl: "https://api.test", fetch: async () => ({ ok: false, status: 500 }), notify: async () => {}, onUnauthorized: () => signedOut++ };
+  assert.deepEqual(await H.poll(d), []);
+  assert.equal(signedOut, 0);
+});
