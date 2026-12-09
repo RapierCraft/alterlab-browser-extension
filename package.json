@@ -1,6 +1,6 @@
 {
   "name": "alterlab-connect",
-  "version": "2.2.0",
+  "version": "2.3.2",
   "private": true,
   "description": "AlterLab Connect browser extension (Chrome + Firefox) - build tooling and tests",
   "scripts": {
