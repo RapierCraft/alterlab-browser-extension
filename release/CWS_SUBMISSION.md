@@ -22,7 +22,7 @@ Submitting for review and publishing are the owner's steps (owner decision 2026-
 - Privacy policy URL: `https://alterlab.io/privacy#alterlab-connect`.
 
 `notifications` justification (it is missing from the monorepo packet `devdocs/EXTENSION_STORE_LISTING_PACKET.md`):
-> Shows a desktop notification when the user's AlterLab Hands agent asks for an approval or a credential, so the user can decide on their AlterLab dashboard. No notification is sent for any other reason.
+> Shows a desktop notification when the user's AlterLab Hands agent asks for an approval or a credential, or when a Hands task the user started in their own browser needs access to a site (clicking it opens Chrome's permission prompt). No notification is sent for any other reason.
 
 **Store listing tab:** description, category, language, 128 px icon, at least one 1280x800 screenshot.
 
