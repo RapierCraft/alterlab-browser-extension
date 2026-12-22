@@ -2,7 +2,13 @@
 // Chrome Web Store v2 client for the release workflow. No dependencies.
 //
 //   node scripts/cws.mjs preflight            check credentials + item access, print item state
-//   node scripts/cws.mjs publish <zip>        upload the zip, wait for processing, request publish
+//   node scripts/cws.mjs upload <zip>         upload the zip as the item's draft; never submits.
+//                                             Skipped while a revision is in review.
+//   node scripts/cws.mjs publish <zip>        upload, then submit for review (owner opt-in only)
+//
+// The default release path is `upload`: submitting for review is the owner's call (owner
+// decision 2026-12-19). A submit that Google refuses with INVALID_ITEM_METADATA means a
+// Developer Dashboard field is missing; the error lists the fields Google checks.
 //
 // Auth, first match wins:
 //   SERVICE_ACCOUNT_JSON                      service-account key (preferred; no expiring token).
@@ -11,11 +17,35 @@
 //   CLIENT_ID + CLIENT_SECRET + REFRESH_TOKEN OAuth user refresh token (legacy).
 // Always required: PUBLISHER_ID, EXTENSION_ID. Only non-secret diagnostics are printed.
 import { createSign } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { appendFile, readFile } from "node:fs/promises";
 
 const API = "https://chromewebstore.googleapis.com";
 const SCOPE = "https://www.googleapis.com/auth/chromewebstore";
 const env = process.env;
+
+// Revision states during which a new upload must not replace the draft under review.
+const IN_REVIEW = new Set(["PENDING_REVIEW", "IN_REVIEW", "STAGED"]);
+
+const METADATA_CHECKLIST =
+  "Google refused the submission: a required Developer Dashboard field is missing " +
+  "(INVALID_ITEM_METADATA). Fill these in the dashboard, then submit from there: " +
+  "Privacy tab: single purpose, a justification for EVERY permission and for host permissions, " +
+  "remote code = No, data usage disclosures and the three certifications, privacy policy URL; " +
+  "Store listing tab: description, category, language, 128px icon, at least one 1280x800 screenshot; " +
+  "Account tab: verified contact email. See release/CWS_SUBMISSION.md.";
+
+async function summary(line) {
+  console.log(line);
+  if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY, `${line}\n`).catch(() => {});
+}
+
+function revisionLine(st) {
+  const fmt = (rev) =>
+    rev
+      ? `${rev.state} ${(rev.distributionChannels || []).map((c) => c.crxVersion).filter(Boolean).join(",") || "-"}`
+      : "none";
+  return `published: ${fmt(st.publishedItemRevisionStatus)}; submitted: ${fmt(st.submittedItemRevisionStatus)}`;
+}
 
 function fail(msg) {
   console.error(`::error::${msg}`);
@@ -70,7 +100,7 @@ async function token() {
   return out.access_token;
 }
 
-async function call(tok, method, path, { body, contentType, base = API } = {}) {
+async function call(tok, method, path, { body, contentType, base = API, onError } = {}) {
   const res = await fetch(`${base}${path}`, {
     method,
     headers: { authorization: `Bearer ${tok}`, ...(contentType ? { "content-type": contentType } : {}) },
@@ -81,6 +111,7 @@ async function call(tok, method, path, { body, contentType, base = API } = {}) {
   try {
     json = JSON.parse(text);
   } catch {}
+  if (!res.ok && onError) onError(res.status, text);
   if (!res.ok) {
     const hint =
       res.status === 403
@@ -97,11 +128,7 @@ for (const k of ["PUBLISHER_ID", "EXTENSION_ID"]) if (!env[k]) fail(`missing ${k
 const item = `/v2/publishers/${env.PUBLISHER_ID}/items/${env.EXTENSION_ID}`;
 const tok = await token();
 
-if (cmd === "preflight") {
-  const st = await call(tok, "GET", `${item}:fetchStatus`);
-  console.log(`Chrome Web Store access OK. Item state: ${JSON.stringify({ ...st, publicKey: undefined })}`);
-} else if (cmd === "publish") {
-  if (!zip) fail("usage: cws.mjs publish <zip>");
+async function upload() {
   const up = await call(tok, "POST", `/upload${item}:upload`, {
     body: await readFile(zip),
     contentType: "application/zip",
@@ -115,8 +142,40 @@ if (cmd === "preflight") {
     console.log(`Upload state: ${state}`);
   }
   if (state !== "SUCCEEDED") fail(`Chrome Web Store upload did not succeed (state ${state}): ${JSON.stringify(up).slice(0, 500)}`);
-  const pub = await call(tok, "POST", `${item}:publish`, { body: "{}", contentType: "application/json" });
-  console.log(`Publish requested: ${JSON.stringify(pub).slice(0, 500)}`);
+}
+
+const status = () => call(tok, "GET", `${item}:fetchStatus`);
+
+if (cmd === "preflight") {
+  const st = await status();
+  console.log(`Chrome Web Store access OK. Item state: ${JSON.stringify({ ...st, publicKey: undefined })}`);
+  await summary(`Chrome Web Store item ${revisionLine(st)}`);
+} else if (cmd === "upload" || cmd === "publish") {
+  if (!zip) fail(`usage: cws.mjs ${cmd} <zip>`);
+  const before = await status();
+  const inReview = before.submittedItemRevisionStatus?.state;
+  if (IN_REVIEW.has(inReview)) {
+    // Uploading now would replace the draft Google is reviewing; leave it alone.
+    await summary(`Chrome Web Store: a revision is ${inReview}; upload skipped (${revisionLine(before)}).`);
+    process.exit(0);
+  }
+  await upload();
+  if (cmd === "upload") {
+    await summary(
+      "Chrome Web Store: package uploaded as the item's draft, NOT submitted. " +
+        "The owner submits it for review from the Developer Dashboard (or reruns with cws_submit).",
+    );
+  } else {
+    const pub = await call(tok, "POST", `${item}:publish`, {
+      body: "{}",
+      contentType: "application/json",
+      onError: (code, text) => {
+        if (text.includes("INVALID_ITEM_METADATA")) fail(METADATA_CHECKLIST);
+      },
+    });
+    console.log(`Publish requested: ${JSON.stringify(pub).slice(0, 500)}`);
+    await summary("Chrome Web Store: submitted for review (Google review follows).");
+  }
 } else {
-  fail("usage: cws.mjs preflight | publish <zip>");
+  fail("usage: cws.mjs preflight | upload <zip> | publish <zip>");
 }
