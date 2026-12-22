@@ -13,6 +13,11 @@ on:
         description: 'Version number (e.g., 2.2.0)'
         required: true
         type: string
+      cws_submit:
+        description: 'Also submit the Chrome Web Store upload for review (owner only; default uploads a draft)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -115,7 +120,9 @@ jobs:
           EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
         run: node scripts/cws.mjs preflight
 
-      - name: Upload and publish to the Chrome Web Store
+      # Default: upload the package as the item's draft and stop. Submitting for review is the
+      # owner's call (cws_submit). The upload is skipped while a revision is in review.
+      - name: Upload to the Chrome Web Store (submit only with cws_submit)
         env:
           SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
           CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
@@ -123,10 +130,13 @@ jobs:
           REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
           PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
           EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          CWS_SUBMIT: ${{ inputs.cws_submit }}
         run: |
-          node scripts/cws.mjs publish dist/alterlab-connect-chrome.zip
-          echo "Chrome Web Store accepted v${{ inputs.version }} (publish requested; Google review follows)." | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "Listing: https://chromewebstore.google.com/detail/$EXTENSION_ID" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CWS_SUBMIT" = "true" ]; then
+            node scripts/cws.mjs publish dist/alterlab-connect-chrome.zip
+          else
+            node scripts/cws.mjs upload dist/alterlab-connect-chrome.zip
+          fi
 
   publish-firefox:
     needs: build
